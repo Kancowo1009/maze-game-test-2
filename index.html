@@ -1,0 +1,1175 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>迷霧探險</title>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; font-family: 'Microsoft JhengHei', sans-serif; }
+        #lobby { position: absolute; z-index: 100; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(22,27,34,0.97); padding: 40px; border-radius: 15px; text-align: center; border: 1px solid #30363d; color: white; min-width: 340px; }
+        .menu-page { display: none; }
+        .menu-page.active { display: block; }
+        #game-container { width: 100vw; height: 100vh; position: relative; display: none; }
+        canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+        #mazeCanvas { z-index: 5; }
+        #fogCanvas  { z-index: 10; pointer-events: none; }
+
+        #ui-layer { position: absolute; top: 20px; left: 20px; z-index: 50; background: rgba(0,0,0,0.7); padding: 12px 20px; border-radius: 8px; color: white; border: 1px solid rgba(88,166,255,0.3); font-size: 14px; }
+        #stamina-container { position: absolute; bottom: 20px; right: 20px; z-index: 50; background: rgba(0,0,0,0.8); padding: 15px; border-radius: 10px; border: 1px solid #30363d; width: 220px; }
+        #stamina-bar-bg { width: 100%; height: 12px; background: #21262d; border-radius: 6px; overflow: hidden; }
+        #stamina-bar-fill { width: 100%; height: 100%; background: #238636; transition: width 0.1s linear; }
+        #stamina-text { color: white; font-size: 14px; font-weight: bold; margin-bottom: 5px; display: flex; justify-content: space-between; }
+        #warning-text { color: #f85149; font-size: 11px; text-align: center; margin-top: 5px; display: none; animation: blink 1s infinite; }
+        @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+        #game-over-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 200; display: none; flex-direction: column; justify-content: center; align-items: center; color: white; text-align: center; backdrop-filter: blur(5px); }
+        #end-title { font-size: 60px; font-weight: bold; margin-bottom: 20px; text-shadow: 0 0 20px rgba(255,255,255,0.4); }
+        #end-subtitle { font-size: 22px; color: #8b949e; margin-bottom: 30px; }
+
+        #waiting-overlay { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); z-index: 150; background: rgba(13,17,23,0.97); padding: 40px 50px; border-radius: 15px; border: 2px solid #58a6ff; color: white; text-align: center; display: none; }
+        #waiting-overlay h2 { margin: 0 0 12px; color: #58a6ff; }
+        #room-id-box { font-size: 36px; font-weight: bold; letter-spacing: 8px; color: #f1e05a; margin: 16px 0; background: rgba(255,255,255,0.05); padding: 14px 28px; border-radius: 8px; cursor: pointer; }
+        #room-id-box:hover::after { content: ' 📋'; font-size: 20px; }
+
+        button { background: #238636; color: white; border: none; padding: 12px 24px; border-radius: 8px; cursor: pointer; font-weight: bold; margin: 8px; font-size: 15px; transition: 0.2s; }
+        button:hover { background: #2ea043; transform: scale(1.05); }
+        button.secondary { background: #444; }
+        button.secondary:hover { background: #555; transform: scale(1.05); }
+        input { padding: 12px; background: #0d1117; border: 1px solid #30363d; color: white; border-radius: 6px; margin: 8px; font-size: 18px; width: 160px; text-align: center; letter-spacing: 5px; text-transform: uppercase; }
+        hr { border: none; border-top: 1px solid #30363d; margin: 20px 0; }
+        #connect-status { font-size: 13px; color: #f85149; margin-top: 6px; min-height: 18px; }
+        #stun-indicator    { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); z-index: 50; background: rgba(0,0,0,0.85); padding: 10px 22px; border-radius: 10px; color: #f1e05a; border: 2px solid #f1e05a; font-size: 15px; font-weight: bold; display: none; text-align: center; }
+        #reverse-indicator { position: absolute; top: 70px; left: 50%; transform: translateX(-50%); z-index: 50; background: rgba(20,0,0,0.9); padding: 10px 22px; border-radius: 10px; color: #ff4444; border: 2px solid #ff0000; font-size: 15px; font-weight: bold; display: none; text-align: center; animation: shake 0.3s infinite; }
+        @keyframes shake { 0%,100%{transform:translateX(-50%) rotate(-1deg)} 50%{transform:translateX(-50%) rotate(1deg)} }
+        #teleport-flash { position:absolute; top:0; left:0; width:100%; height:100%; z-index:100; background:rgba(0,220,255,0.35); display:none; pointer-events:none; }
+        
+        /* 移動設備控制 */
+        #mobile-controls { 
+            position: absolute; 
+            bottom: 20px; 
+            left: 20px; 
+            z-index: 60; 
+            display: none; 
+            flex-direction: column;
+            gap: 10px;
+            background: rgba(0,0,0,0.6);
+            padding: 15px;
+            border-radius: 12px;
+            border: 2px solid rgba(88,166,255,0.6);
+            touch-action: none;
+        }
+        
+        #mobile-controls.show { display: flex; }
+        
+        #touch-area {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            align-items: center;
+        }
+        
+        /* 虛擬搖杆 */
+        #joystick-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 130px;
+            height: 130px;
+        }
+        
+        #joystick-base {
+            position: relative;
+            width: 120px;
+            height: 120px;
+            border: 3px solid rgba(88,166,255,0.7);
+            border-radius: 50%;
+            background: rgba(88,166,255,0.1);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: inset 0 0 10px rgba(88,166,255,0.2);
+        }
+        
+        #joystick-stick {
+            position: absolute;
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, rgba(88,166,255,0.8), rgba(88,166,255,0.4));
+            border: 2px solid #58a6ff;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(88,166,255,0.6);
+            transition: all 0.05s;
+        }
+        
+        .directional-pad {
+            display: grid;
+            grid-template-columns: repeat(3, 60px);
+            grid-template-rows: repeat(3, 60px);
+            gap: 8px;
+        }
+        
+        .directional-pad button {
+            padding: 0;
+            font-size: 26px;
+            border: 2px solid #58a6ff;
+            background: rgba(88,166,255,0.2);
+            color: #58a6ff;
+            transition: all 0.1s;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            touch-action: manipulation;
+            box-shadow: 0 0 8px rgba(88,166,255,0.3);
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+        
+        .directional-pad button:active {
+            background: rgba(88,166,255,0.6);
+            transform: scale(0.9);
+            box-shadow: 0 0 12px rgba(88,166,255,0.8), inset 0 0 10px rgba(88,166,255,0.3);
+        }
+        
+        .directional-pad button.empty { 
+            visibility: hidden; 
+            cursor: default; 
+        }
+        
+        .directional-pad button.empty:active {
+            background: transparent;
+            transform: none;
+            box-shadow: none;
+        }
+        
+        /* 響應式設計 */
+        @media (max-width: 768px) {
+            #lobby {
+                width: 90%;
+                padding: 25px;
+                min-width: auto;
+                box-sizing: border-box;
+            }
+            
+            #lobbytitle { font-size: 28px !important; }
+            
+            .menu-group { margin: 12px 0; }
+            
+            button { 
+                padding: 10px 16px; 
+                font-size: 14px;
+                width: 100%;
+                box-sizing: border-box;
+            }
+            
+            input { 
+                width: 100%;
+                box-sizing: border-box;
+                font-size: 16px;
+            }
+            
+            #ui-layer { 
+                font-size: 12px; 
+                padding: 10px 15px;
+                top: 10px;
+                left: 10px;
+            }
+            
+            #stamina-container {
+                bottom: 180px;
+                right: 10px;
+                width: 180px;
+                padding: 12px;
+            }
+            
+            #mobile-controls {
+                bottom: 15px;
+                left: 15px;
+                padding: 12px;
+            }
+            
+            #joystick-base {
+                width: 100px;
+                height: 100px;
+            }
+            
+            #joystick-stick {
+                width: 40px;
+                height: 40px;
+            }
+            
+            .directional-pad {
+                grid-template-columns: repeat(3, 50px);
+                grid-template-rows: repeat(3, 50px);
+                gap: 6px;
+            }
+            
+            .directional-pad button {
+                font-size: 22px;
+                border-width: 2px;
+            }
+        }
+        
+        @media (max-width: 480px) {
+            #lobby {
+                width: 95%;
+                padding: 20px;
+            }
+            
+            #lobbytitle { font-size: 24px !important; }
+            
+            button { 
+                padding: 10px 12px; 
+                font-size: 13px;
+            }
+            
+            input { 
+                width: 100%;
+                font-size: 16px;
+                padding: 10px;
+            }
+            
+            #ui-layer { 
+                font-size: 11px; 
+                top: 8px;
+                left: 8px;
+            }
+            
+            #stamina-container {
+                bottom: 180px;
+                right: 8px;
+                width: 140px;
+                padding: 10px;
+                font-size: 12px;
+            }
+            
+            #mobile-controls {
+                bottom: 10px;
+                left: 10px;
+                padding: 10px;
+                gap: 8px;
+            }
+            
+            #joystick-base {
+                width: 90px;
+                height: 90px;
+                border-width: 2px;
+            }
+            
+            #joystick-stick {
+                width: 38px;
+                height: 38px;
+            }
+            
+            .directional-pad {
+                grid-template-columns: repeat(3, 45px);
+                grid-template-rows: repeat(3, 45px);
+                gap: 4px;
+            }
+            
+            .directional-pad button {
+                font-size: 18px;
+                border-width: 2px;
+            }
+        }
+        
+        /* 橫屏模式優化 */
+        @media (orientation: landscape) and (max-height: 600px) {
+            #stamina-container {
+                bottom: 20px;
+                right: 20px;
+                width: 160px;
+                padding: 10px;
+            }
+            
+            #ui-layer {
+                font-size: 12px;
+                padding: 8px 15px;
+            }
+            
+            #mobile-controls {
+                bottom: 15px;
+                left: 15px;
+            }
+            
+            #joystick-base {
+                width: 95px;
+                height: 95px;
+            }
+            
+            #joystick-stick {
+                width: 42px;
+                height: 42px;
+            }
+            
+            .directional-pad {
+                grid-template-columns: repeat(3, 48px);
+                grid-template-rows: repeat(3, 48px);
+                gap: 5px;
+            }
+            
+            .directional-pad button {
+                font-size: 20px;
+            }
+        }
+        
+        /* 小型橫屏設備 */
+        @media (orientation: landscape) and (max-height: 480px) {
+            #mobile-controls {
+                padding: 8px;
+                gap: 6px;
+            }
+            
+            #joystick-base {
+                width: 80px;
+                height: 80px;
+            }
+            
+            #joystick-stick {
+                width: 35px;
+                height: 35px;
+            }
+            
+            .directional-pad {
+                grid-template-columns: repeat(3, 40px);
+                grid-template-rows: repeat(3, 40px);
+                gap: 4px;
+            }
+            
+            .directional-pad button {
+                font-size: 16px;
+                border-width: 1.5px;
+            }
+            
+            #stamina-container {
+                width: 130px;
+                padding: 8px;
+                font-size: 11px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div id="lobby">
+    <div id="page-mode" class="menu-page active">
+        <h1 style="color:#58a6ff; margin-bottom:30px">迷霧探險</h1>
+        <button onclick="showPage('page-ai')">🤖 AI 追擊模式</button><br>
+        <button onclick="showPage('page-pvp')" style="background:#6e40c9">👥 雙人對戰</button>
+    </div>
+
+    <div id="page-ai" class="menu-page">
+        <h2>選擇地圖大小</h2>
+        <button onclick="startSinglePlayer(21)">20×20 小型</button>
+        <button onclick="startSinglePlayer(41)">40×40 大型</button><br>
+        <button class="secondary" onclick="showPage('page-mode')">返回</button>
+    </div>
+
+    <div id="page-pvp" class="menu-page">
+        <h2 style="color:#6e40c9">雙人對戰</h2>
+        <button onclick="hostRoom(21)" style="background:#6e40c9">建立 20×20 房間</button>
+        <button onclick="hostRoom(41)" style="background:#6e40c9">建立 40×40 房間</button>
+        <hr>
+        <p style="color:#8b949e; margin:0 0 8px; font-size:13px">已有房間代碼？</p>
+        <input type="text" id="roomInput" placeholder="代碼" maxlength="6">
+        <button onclick="joinRoom()">加入</button>
+        <div id="connect-status"></div>
+        <br><button class="secondary" onclick="showPage('page-mode')">返回</button>
+    </div>
+</div>
+
+<div id="waiting-overlay">
+    <h2>等待對手加入…</h2>
+    <p style="color:#8b949e; margin:4px 0">將此代碼分享給對手：</p>
+    <div id="room-id-box" onclick="copyRoomId()" title="點擊複製">------</div>
+    <p style="color:#555; font-size:12px; margin:0">（點擊可複製）</p>
+</div>
+
+<div id="game-container">
+    <div id="game-over-overlay">
+        <div id="end-title"></div>
+        <div id="end-subtitle">感謝遊玩</div>
+        <button onclick="window.location.reload()" style="background:#58a6ff">回到主頁</button>
+    </div>
+    <div id="teleport-flash"></div>
+    <div id="stun-indicator">💫 鬼暈眩中！<span id="stun-timer">3.0</span>s</div>
+    <div id="reverse-indicator">💀 操控反轉！<span id="reverse-timer">3.0</span>s</div>
+    <div id="ui-layer">
+        <span id="ui-mode">迷霧探險</span>
+        <span style="margin:0 8px; color:#444">|</span>
+        <span id="ui-role" style="color:#58a6ff"></span>
+    </div>
+    <div id="stamina-container">
+        <div id="stamina-text"><span>能量</span><span id="stamina-pct">100%</span></div>
+        <div id="stamina-bar-bg"><div id="stamina-bar-fill"></div></div>
+        <div id="warning-text">⚠️ 能量枯竭：無法移動</div>
+    </div>
+    <canvas id="mazeCanvas"></canvas>
+    <canvas id="fogCanvas"></canvas>
+    
+    <!-- 移動設備虛擬控制 -->
+    <div id="mobile-controls">
+        <div id="touch-area">
+            <!-- 虛擬搖杆 -->
+            <div id="joystick-container">
+                <div id="joystick-base">
+                    <div id="joystick-stick"></div>
+                </div>
+            </div>
+            <!-- 備用：虛擬方向鍵 -->
+            <div class="directional-pad">
+                <button class="empty"></button>
+                <button id="btn-up" data-dir="up">⬆️</button>
+                <button class="empty"></button>
+                <button id="btn-left" data-dir="left">⬅️</button>
+                <button class="empty"></button>
+                <button id="btn-right" data-dir="right">➡️</button>
+                <button class="empty"></button>
+                <button id="btn-down" data-dir="down">⬇️</button>
+                <button class="empty"></button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// ── A* ────────────────────────────────────────────────────
+class MazeEngine {
+    constructor(size, grid) { this.size = size; this.grid = grid; }
+    findPath(start, target) {
+        if (!start || !target) return [];
+        const open = [{ ...start, g: 0, h: dist(start, target), parent: null }];
+        const closed = new Set();
+        while (open.length) {
+            open.sort((a, b) => (a.g + a.h) - (b.g + b.h));
+            const cur = open.shift();
+            if (cur.x === target.x && cur.y === target.y) {
+                const path = []; let t = cur;
+                while (t.parent) { path.push(t); t = t.parent; }
+                return path.reverse();
+            }
+            closed.add(`${cur.x},${cur.y}`);
+            for (const [dx, dy] of [[0,1],[0,-1],[1,0],[-1,0]]) {
+                const nx = cur.x+dx, ny = cur.y+dy;
+                if (nx>=0 && ny>=0 && nx<this.size && ny<this.size &&
+                    this.grid[ny][nx]===0 && !closed.has(`${nx},${ny}`) &&
+                    !open.find(o => o.x===nx && o.y===ny)) {
+                    open.push({ x:nx, y:ny, g:cur.g+1, h:dist({x:nx,y:ny},target), parent:cur });
+                }
+            }
+        }
+        return [];
+    }
+}
+const dist = (a, b) => Math.abs(a.x-b.x) + Math.abs(a.y-b.y);
+
+// ── 遊戲狀態 ──────────────────────────────────────────────
+let mazeData, mazeSize, goal, engine;
+let myPos = { x:1, y:1 };
+let aiPos = null;
+let stamina = 100, lastMoveTime = 0;
+let canMove = false, isGameOver = false;
+let aiTick = null, staminaTick = null;
+
+// 多人
+let isMultiplayer = false;
+let playerRole = null;   // 'player1' | 'player2'
+let peer = null;
+let conn = null;
+let currentRoomCode = '';
+
+// ── 道具系統 ──────────────────────────────────────────────
+let powerUps  = [];   // ⚡ 暈眩道具位置
+let darkTraps = [];   // 💀 黑暗詭計陷阱位置
+let aiStunned = false;
+let aiStunEndTime = 0;
+let stunTimerInterval = null;
+const STUN_MS = 4000;
+
+let controlsReversed = false;
+let reverseEndTime = 0;
+let reverseTimerInterval = null;
+const REVERSE_MS = 3000;
+
+let portals = [];   // 🌀 傳送門位置（成對，踩到隨機傳送）
+const PORTAL_SAFE_DIST = 5; // 傳送目的地距終點最少格數
+
+function spawnItems(size, maze, count, exclude) {
+    const excSet = new Set(exclude.map(p => `${p.x},${p.y}`));
+    const candidates = [];
+    for (let y = 1; y < size-1; y++) {
+        for (let x = 1; x < size-1; x++) {
+            if (maze[y][x] !== 0) continue;
+            if (excSet.has(`${x},${y}`)) continue;
+            candidates.push({x, y});
+        }
+    }
+    candidates.sort(() => Math.random() - 0.5);
+    return candidates.slice(0, count);
+}
+
+// 傳送玩家到隨機安全位置
+function teleportPlayer() {
+    const candidates = [];
+    for (let y = 1; y < mazeSize-1; y++) {
+        for (let x = 1; x < mazeSize-1; x++) {
+            if (mazeData[y][x] !== 0) continue;
+            if (Math.abs(x - goal.x) + Math.abs(y - goal.y) <= PORTAL_SAFE_DIST) continue;
+            if (x === myPos.x && y === myPos.y) continue;
+            candidates.push({x, y});
+        }
+    }
+    if (!candidates.length) return;
+    const dest = candidates[Math.floor(Math.random() * candidates.length)];
+    myPos = { x: dest.x, y: dest.y };
+    moveTo('player', dest.x, dest.y);
+
+    // 閃光效果
+    const flash = document.getElementById('teleport-flash');
+    flash.style.display = 'block';
+    setTimeout(() => { flash.style.display = 'none'; }, 220);
+}
+
+function activateReverse() {
+    reverseEndTime = performance.now() + (controlsReversed ? (reverseEndTime - performance.now()) + REVERSE_MS : REVERSE_MS);
+    controlsReversed = true;
+    document.getElementById('reverse-indicator').style.display = 'block';
+    clearInterval(reverseTimerInterval);
+    reverseTimerInterval = setInterval(() => {
+        const rem = (reverseEndTime - performance.now()) / 1000;
+        if (rem <= 0) {
+            controlsReversed = false;
+            document.getElementById('reverse-indicator').style.display = 'none';
+            clearInterval(reverseTimerInterval);
+        } else {
+            document.getElementById('reverse-timer').innerText = rem.toFixed(1);
+        }
+    }, 80);
+}
+
+function activateStun() {
+    aiStunEndTime = performance.now() + (aiStunned ? (aiStunEndTime - performance.now()) + STUN_MS : STUN_MS);
+    aiStunned = true;
+    document.getElementById('stun-indicator').style.display = 'block';
+    clearInterval(stunTimerInterval);
+    stunTimerInterval = setInterval(() => {
+        const rem = (aiStunEndTime - performance.now()) / 1000;
+        if (rem <= 0) {
+            aiStunned = false;
+            document.getElementById('stun-indicator').style.display = 'none';
+            clearInterval(stunTimerInterval);
+        } else {
+            document.getElementById('stun-timer').innerText = rem.toFixed(1);
+        }
+    }, 80);
+}
+
+// ── 動畫（格子浮點座標）────────────────────────────────────
+let visualPos = {};
+let anims = {};
+const ANIM_MS = 130;
+
+function moveTo(id, x, y) {
+    if (!visualPos[id]) { visualPos[id] = { x, y }; return; }
+    anims[id] = { fromX: visualPos[id].x, fromY: visualPos[id].y, toX: x, toY: y, startTime: performance.now() };
+}
+
+// ── Canvas ────────────────────────────────────────────────
+const mCanvas = document.getElementById('mazeCanvas');
+const fCanvas = document.getElementById('fogCanvas');
+const mCtx = mCanvas.getContext('2d');
+const fCtx = fCanvas.getContext('2d');
+
+function resizeCanvas() {
+    mCanvas.width = fCanvas.width = window.innerWidth;
+    mCanvas.height = fCanvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resizeCanvas);
+function getTileSize() { return Math.min(mCanvas.width, mCanvas.height) / (mazeSize + 2); }
+function getOffset(ts)  { return { ox: (mCanvas.width - mazeSize*ts)/2, oy: (mCanvas.height - mazeSize*ts)/2 }; }
+
+// ── RAF 循環 ──────────────────────────────────────────────
+let loopStarted = false;
+function startAnimLoop() {
+    if (loopStarted) return;
+    loopStarted = true;
+    (function loop() {
+        const now = performance.now();
+        for (const id of Object.keys(anims)) {
+            const a = anims[id];
+            const t = Math.min(1, (now - a.startTime) / ANIM_MS);
+            const ease = 1 - Math.pow(1-t, 2);
+            visualPos[id] = { x: a.fromX+(a.toX-a.fromX)*ease, y: a.fromY+(a.toY-a.fromY)*ease };
+            if (t >= 1) delete anims[id];
+        }
+        draw();
+        requestAnimationFrame(loop);
+    })();
+}
+
+// ── 繪製 ──────────────────────────────────────────────────
+function draw() {
+    if (!mazeData) return;
+    const ts = getTileSize();
+    const { ox, oy } = getOffset(ts);
+
+    mCtx.clearRect(0, 0, mCanvas.width, mCanvas.height);
+
+    // 迷宮牆壁
+    mazeData.forEach((row, y) => row.forEach((cell, x) => {
+        if (cell === 1) { mCtx.fillStyle = '#161b22'; mCtx.fillRect(ox+x*ts, oy+y*ts, ts+0.5, ts+0.5); }
+    }));
+
+    // 終點
+    mCtx.fillStyle = '#f1e05a';
+    mCtx.beginPath();
+    mCtx.arc(ox+goal.x*ts+ts/2, oy+goal.y*ts+ts/2, ts/2.5, 0, Math.PI*2);
+    mCtx.fill();
+
+    // 地圖道具
+    if (!isMultiplayer) {
+        const now = performance.now();
+        mCtx.textAlign = 'center';
+        mCtx.textBaseline = 'middle';
+        // ⚡ 暈眩道具（藍白脈動）
+        powerUps.forEach(pu => {
+            const pulse = 1 + 0.12 * Math.sin(now / 400 + pu.x + pu.y);
+            mCtx.font = `${ts * 0.65 * pulse}px serif`;
+            mCtx.fillText('⚡', ox + pu.x * ts + ts/2, oy + pu.y * ts + ts/2);
+        });
+        // 🌀 傳送門（旋轉青色光環）
+        portals.forEach(pt => {
+            const cx = ox + pt.x * ts + ts/2, cy = oy + pt.y * ts + ts/2;
+            const spin = now / 500;
+            const r = ts * 0.48;
+            // 外層光暈
+            const grd = mCtx.createRadialGradient(cx, cy, r*0.3, cx, cy, r*1.2);
+            grd.addColorStop(0, 'rgba(0,220,255,0.0)');
+            grd.addColorStop(0.6, 'rgba(0,220,255,0.25)');
+            grd.addColorStop(1, 'rgba(0,220,255,0)');
+            mCtx.fillStyle = grd;
+            mCtx.beginPath(); mCtx.arc(cx, cy, r*1.2, 0, Math.PI*2); mCtx.fill();
+            // 旋轉弧
+            for (let i = 0; i < 3; i++) {
+                const a = spin + i * (Math.PI * 2 / 3);
+                mCtx.strokeStyle = `hsl(${(now/10 + i*120) % 360},100%,65%)`;
+                mCtx.lineWidth = ts * 0.1;
+                mCtx.lineCap = 'round';
+                mCtx.beginPath();
+                mCtx.arc(cx, cy, r, a, a + 1.2);
+                mCtx.stroke();
+            }
+            // 中心亮點
+            mCtx.fillStyle = 'rgba(0,240,255,0.85)';
+            mCtx.beginPath(); mCtx.arc(cx, cy, ts*0.1, 0, Math.PI*2); mCtx.fill();
+        });
+
+        // 💀 黑暗詭計（紅色光暈 + 骷髏）
+        darkTraps.forEach(dt => {
+            const pulse = 1 + 0.15 * Math.sin(now / 350 + dt.x * 2 + dt.y);
+            // 暗紅光暈
+            const grd = mCtx.createRadialGradient(
+                ox+dt.x*ts+ts/2, oy+dt.y*ts+ts/2, 0,
+                ox+dt.x*ts+ts/2, oy+dt.y*ts+ts/2, ts * 0.7
+            );
+            grd.addColorStop(0, 'rgba(180,0,0,0.45)');
+            grd.addColorStop(1, 'rgba(180,0,0,0)');
+            mCtx.fillStyle = grd;
+            mCtx.beginPath();
+            mCtx.arc(ox+dt.x*ts+ts/2, oy+dt.y*ts+ts/2, ts*0.7, 0, Math.PI*2);
+            mCtx.fill();
+            mCtx.font = `${ts * 0.62 * pulse}px serif`;
+            mCtx.fillText('💀', ox + dt.x * ts + ts/2, oy + dt.y * ts + ts/2);
+        });
+    }
+
+    // AI
+    if (!isMultiplayer && visualPos['ai']) {
+        const v = visualPos['ai'];
+        const cx = ox+v.x*ts+ts/2, cy = oy+v.y*ts+ts/2;
+
+        if (aiStunned) {
+            // 暈眩：灰色 + 旋轉星星
+            mCtx.fillStyle = '#6e6e8a';
+            mCtx.beginPath();
+            mCtx.arc(cx, cy, ts/2.5, 0, Math.PI*2);
+            mCtx.fill();
+            const now = performance.now();
+            for (let i = 0; i < 3; i++) {
+                const angle = (now / 600) + (i * Math.PI * 2 / 3);
+                mCtx.font = `${ts * 0.45}px serif`;
+                mCtx.textAlign = 'center';
+                mCtx.textBaseline = 'middle';
+                mCtx.fillText('★', cx + Math.cos(angle) * ts * 0.75, cy + Math.sin(angle) * ts * 0.75);
+            }
+        } else {
+            mCtx.fillStyle = '#a371f7';
+            mCtx.beginPath();
+            mCtx.arc(cx, cy, ts/2.5, 0, Math.PI*2);
+            mCtx.fill();
+        }
+    }
+
+    // 本地玩家
+    const myId = isMultiplayer ? playerRole : 'player';
+    const pv = visualPos[myId];
+    if (pv) {
+        mCtx.fillStyle = '#58a6ff';
+        mCtx.beginPath();
+        mCtx.arc(ox+pv.x*ts+ts/2, oy+pv.y*ts+ts/2, ts/2.5, 0, Math.PI*2);
+        mCtx.fill();
+    }
+
+    // 霧
+    fCtx.clearRect(0, 0, fCanvas.width, fCanvas.height);
+    fCtx.fillStyle = 'black';
+    fCtx.fillRect(0, 0, fCanvas.width, fCanvas.height);
+    if (pv) {
+        fCtx.globalCompositeOperation = 'destination-out';
+        const cx = ox+pv.x*ts+ts/2, cy = oy+pv.y*ts+ts/2, r = ts*3.8;
+        const grad = fCtx.createRadialGradient(cx, cy, 0, cx, cy, r);
+        grad.addColorStop(0,   'rgba(0,0,0,1)');
+        grad.addColorStop(0.6, 'rgba(0,0,0,0.85)');
+        grad.addColorStop(1,   'rgba(0,0,0,0)');
+        fCtx.fillStyle = grad;
+        fCtx.beginPath(); fCtx.arc(cx, cy, r, 0, Math.PI*2); fCtx.fill();
+        fCtx.globalCompositeOperation = 'source-over';
+    }
+
+    // 對手（永遠顯示在霧上）
+    if (isMultiplayer) {
+        const otherId = playerRole === 'player1' ? 'player2' : 'player1';
+        const ov = visualPos[otherId];
+        if (ov) {
+            fCtx.strokeStyle = 'rgba(248,81,73,0.5)';
+            fCtx.lineWidth = 2;
+            fCtx.beginPath();
+            fCtx.arc(ox+ov.x*ts+ts/2, oy+ov.y*ts+ts/2, ts/2.5+3, 0, Math.PI*2);
+            fCtx.stroke();
+            fCtx.fillStyle = '#f85149';
+            fCtx.beginPath();
+            fCtx.arc(ox+ov.x*ts+ts/2, oy+ov.y*ts+ts/2, ts/2.5, 0, Math.PI*2);
+            fCtx.fill();
+        }
+    }
+}
+
+// ── 生成迷宮 ──────────────────────────────────────────────
+function generateMaze(size) {
+    const grid = Array(size).fill(null).map(() => Array(size).fill(1));
+    (function gen(x, y) {
+        grid[y][x] = 0;
+        for (const [dx, dy] of [[0,2],[0,-2],[2,0],[-2,0]].sort(() => Math.random()-0.5)) {
+            const nx = x+dx, ny = y+dy;
+            if (nx>0 && nx<size && ny>0 && ny<size && grid[ny][nx]===1) {
+                grid[y+dy/2][x+dx/2] = 0; gen(nx, ny);
+            }
+        }
+    })(1, 1);
+    return grid;
+}
+
+// ── 共用：進入遊戲 ─────────────────────────────────────────
+function enterGame(mode, role) {
+    resizeCanvas();
+    visualPos = {}; anims = {};
+    stamina = 100; lastMoveTime = 0;
+    isGameOver = false; canMove = true;
+    document.getElementById('lobby').style.display = 'none';
+    document.getElementById('waiting-overlay').style.display = 'none';
+    document.getElementById('game-container').style.display = 'block';
+    document.getElementById('game-over-overlay').style.display = 'none';
+    document.getElementById('ui-mode').innerText = mode;
+    document.getElementById('ui-role').innerText = role;
+    clearInterval(staminaTick);
+    staminaTick = setInterval(() => {
+        if (!canMove || isGameOver) return;
+        stamina = Math.min(100, stamina + (stamina >= 50 ? 4 : 2));
+        updateUI();
+    }, 200);
+    startAnimLoop();
+    setupMobileControls();  // 設置移動設備控制
+    updateUI();
+}
+
+// ── 單人 AI 模式 ──────────────────────────────────────────
+function startSinglePlayer(size) {
+    isMultiplayer = false; playerRole = null;
+    mazeSize = size;
+    goal  = { x: size-2, y: size-2 };
+    myPos = { x: 1, y: 1 };
+    aiPos = { x: size-2, y: 1 };
+    mazeData = generateMaze(size);
+    engine = new MazeEngine(size, mazeData);
+
+    // 隨機出生點：距終點至少 size/3 格、不是牆
+    const spawnCandidates = [];
+    for (let y = 1; y < size-1; y++)
+        for (let x = 1; x < size-1; x++)
+            if (mazeData[y][x] === 0 &&
+                Math.abs(x-(size-2)) + Math.abs(y-(size-2)) >= Math.floor(size/3))
+                spawnCandidates.push({x, y});
+    spawnCandidates.sort(() => Math.random()-0.5);
+    myPos = spawnCandidates[0] || {x:1, y:1};
+    aiPos = spawnCandidates[Math.floor(spawnCandidates.length * 0.6)] || {x:size-2, y:1};
+
+    // 道具初始化（互不重疊）
+    const fixed = [myPos, aiPos, goal];
+    const puCount = size > 25 ? 8 : 5;
+    const dtCount = size > 25 ? 6 : 4;
+    const ptCount = size > 25 ? 5 : 3;
+    powerUps  = spawnItems(size, mazeData, puCount, fixed);
+    darkTraps = spawnItems(size, mazeData, dtCount, [...fixed, ...powerUps]);
+    portals   = spawnItems(size, mazeData, ptCount, [...fixed, ...powerUps, ...darkTraps]);
+
+    aiStunned = false; controlsReversed = false;
+    clearInterval(stunTimerInterval); clearInterval(reverseTimerInterval);
+    document.getElementById('stun-indicator').style.display = 'none';
+    document.getElementById('reverse-indicator').style.display = 'none';
+    document.getElementById('teleport-flash').style.display = 'none';
+
+    enterGame('AI 追擊', '🔵 玩家');
+    moveTo('player', myPos.x, myPos.y);
+    moveTo('ai', aiPos.x, aiPos.y);
+    clearInterval(aiTick);
+    aiTick = setInterval(() => {
+        if (isGameOver || aiStunned) return;
+        const path = engine.findPath(aiPos, myPos);
+        if (path.length > 0) {
+            aiPos = { x: path[0].x, y: path[0].y };
+            moveTo('ai', aiPos.x, aiPos.y);
+            if (aiPos.x === myPos.x && aiPos.y === myPos.y) endGame('👾 你被抓住了...', '#f85149');
+        }
+    }, 400);
+}
+
+// ── 多人：建立房間（房主）────────────────────────────────
+function hostRoom(size) {
+    isMultiplayer = true; playerRole = 'player1';
+    mazeSize = size;
+    goal  = { x: size-2, y: size-2 };
+    myPos = { x: 1, y: 1 };
+    mazeData = generateMaze(size);
+    engine = new MazeEngine(size, mazeData);
+
+    // 產生 6 碼代碼作為 PeerJS ID
+    currentRoomCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+
+    if (peer) peer.destroy();
+    peer = new Peer('maze-' + currentRoomCode);
+
+    peer.on('open', () => {
+        document.getElementById('lobby').style.display = 'none';
+        document.getElementById('waiting-overlay').style.display = 'block';
+        document.getElementById('room-id-box').innerText = currentRoomCode;
+    });
+
+    peer.on('connection', (c) => {
+        conn = c;
+        conn.on('open', () => {
+            // 把迷宮資料傳給對手
+            conn.send({ type: 'init', maze: mazeData, size: mazeSize, goal });
+            startMultiplayerGame();
+        });
+        conn.on('data', handlePeerData);
+        conn.on('close', () => { if (!isGameOver) endGame('⚠️ 對手斷線', '#8b949e'); });
+    });
+
+    peer.on('error', (err) => {
+        alert('建立房間失敗：' + err.type);
+        showPage('page-pvp');
+    });
+}
+
+// ── 多人：加入房間（對手）────────────────────────────────
+function joinRoom() {
+    const code = document.getElementById('roomInput').value.trim().toUpperCase();
+    if (code.length !== 6) { setStatus('請輸入 6 位代碼'); return; }
+    setStatus('連線中…');
+
+    isMultiplayer = true; playerRole = 'player2';
+    myPos = { x: 1, y: 1 };
+
+    if (peer) peer.destroy();
+    peer = new Peer();
+
+    peer.on('open', () => {
+        conn = peer.connect('maze-' + code, { reliable: true });
+        conn.on('open', () => setStatus('等待迷宮資料…'));
+        conn.on('data', (data) => {
+            if (data.type === 'init') {
+                mazeData = data.maze;
+                mazeSize = data.size;
+                goal = data.goal;
+                engine = new MazeEngine(mazeSize, mazeData);
+                startMultiplayerGame();
+            } else {
+                handlePeerData(data);
+            }
+        });
+        conn.on('close', () => { if (!isGameOver) endGame('⚠️ 對手斷線', '#8b949e'); });
+        conn.on('error', () => setStatus('連線失敗，請確認代碼'));
+    });
+
+    peer.on('error', (err) => {
+        if (err.type === 'peer-unavailable') setStatus('找不到房間，請確認代碼');
+        else setStatus('錯誤：' + err.type);
+    });
+}
+
+// ── 多人：啟動對戰 ─────────────────────────────────────────
+function startMultiplayerGame() {
+    const roleLabel = playerRole === 'player1' ? '🔵 藍方（你）' : '🔴 紅方（你）';
+    enterGame('雙人對戰', roleLabel);
+    moveTo('player1', 1, 1);
+    moveTo('player2', 1, 1);
+}
+
+// ── 多人：收到對手訊息 ─────────────────────────────────────
+function handlePeerData(data) {
+    if (data.type === 'pos') {
+        const otherId = playerRole === 'player1' ? 'player2' : 'player1';
+        moveTo(otherId, data.x, data.y);
+        if (data.x === goal.x && data.y === goal.y) endGame('😞 對手先到終點！', '#f85149');
+    }
+}
+
+// ── 鍵盤 ──────────────────────────────────────────────────
+window.addEventListener('keydown', (e) => {
+    if (!canMove || isGameOver) return;
+    const now = Date.now();
+    const cooldown = stamina < 50 ? 350 : 180;
+    if (now - lastMoveTime < cooldown || stamina < 2) return;
+
+    let dx = 0, dy = 0;
+    if      (['ArrowUp',    'w'].includes(e.key)) dy = -1;
+    else if (['ArrowDown',  's'].includes(e.key)) dy =  1;
+    else if (['ArrowLeft',  'a'].includes(e.key)) dx = -1;
+    else if (['ArrowRight', 'd'].includes(e.key)) dx =  1;
+    else return;
+    e.preventDefault();
+
+    // 黑暗詭計：反轉操控
+    if (controlsReversed) { dx = -dx; dy = -dy; }
+
+    const nx = myPos.x+dx, ny = myPos.y+dy;
+    if (!mazeData[ny] || mazeData[ny][nx] !== 0) return;
+
+    myPos = { x: nx, y: ny };
+    moveTo(isMultiplayer ? playerRole : 'player', nx, ny);
+    stamina -= 2; lastMoveTime = now;
+    updateUI();
+
+    // 碰到道具 / 陷阱
+    if (!isMultiplayer) {
+        const puIdx = powerUps.findIndex(p => p.x === nx && p.y === ny);
+        if (puIdx !== -1) { powerUps.splice(puIdx, 1); activateStun(); }
+
+        const dtIdx = darkTraps.findIndex(p => p.x === nx && p.y === ny);
+        if (dtIdx !== -1) { darkTraps.splice(dtIdx, 1); activateReverse(); }
+
+        const ptIdx = portals.findIndex(p => p.x === nx && p.y === ny);
+        if (ptIdx !== -1) { teleportPlayer(); }   // 傳送門不消耗（可重複使用）
+    }
+
+    if (isMultiplayer && conn) conn.send({ type: 'pos', x: nx, y: ny });
+
+    if (nx === goal.x && ny === goal.y) endGame('🎉 逃脫成功！🏆', '#238636');
+    if (!isMultiplayer && aiPos && nx === aiPos.x && ny === aiPos.y) endGame('👾 你被抓住了...', '#f85149');
+});
+
+// ── 移動設備支持 ──────────────────────────────────────────
+const isMobileDevice = () => /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.innerWidth <= 768;
+let touchStartX = 0;
+let touchStartY = 0;
+
+function setupMobileControls() {
+    // 顯示虛擬按鈕
+    if (isMobileDevice()) {
+        document.getElementById('mobile-controls').classList.add('show');
+    }
+
+    // 虛擬方向鍵按鈕
+    const directionMap = {
+        'up': { dx: 0, dy: -1 },
+        'down': { dx: 0, dy: 1 },
+        'left': { dx: -1, dy: 0 },
+        'right': { dx: 1, dy: 0 }
+    };
+
+    document.querySelectorAll('.directional-pad button[data-dir]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            if (!canMove || isGameOver) return;
+            const now = Date.now();
+            const cooldown = stamina < 50 ? 350 : 180;
+            if (now - lastMoveTime < cooldown || stamina < 2) return;
+
+            const dir = btn.dataset.dir;
+            let { dx, dy } = directionMap[dir];
+
+            // 黑暗詭計：反轉操控
+            if (controlsReversed && (!isMultiplayer)) { dx = -dx; dy = -dy; }
+
+            const nx = myPos.x + dx, ny = myPos.y + dy;
+            if (!mazeData[ny] || mazeData[ny][nx] !== 0) return;
+
+            myPos = { x: nx, y: ny };
+            moveTo(isMultiplayer ? playerRole : 'player', nx, ny);
+            stamina -= 2;
+            lastMoveTime = now;
+            updateUI();
+
+            // 碰到道具 / 陷阱
+            if (!isMultiplayer) {
+                const puIdx = powerUps.findIndex(p => p.x === nx && p.y === ny);
+                if (puIdx !== -1) { powerUps.splice(puIdx, 1); activateStun(); }
+
+                const dtIdx = darkTraps.findIndex(p => p.x === nx && p.y === ny);
+                if (dtIdx !== -1) { darkTraps.splice(dtIdx, 1); activateReverse(); }
+
+                const ptIdx = portals.findIndex(p => p.x === nx && p.y === ny);
+                if (ptIdx !== -1) { teleportPlayer(); }
+            }
+
+            if (isMultiplayer && conn) conn.send({ type: 'pos', x: nx, y: ny });
+            
+            if (nx === goal.x && ny === goal.y) endGame('🎉 逃脫成功！🏆', '#238636');
+            if (!isMultiplayer && aiPos && nx === aiPos.x && ny === aiPos.y) endGame('👾 你被抓住了...', '#f85149');
+        });
+
+        // 觸控視覺反饋
+        btn.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            btn.style.background = 'rgba(88,166,255,0.5)';
+        });
+
+        btn.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            btn.style.background = 'rgba(88,166,255,0.2)';
+        });
+    });
+
+    // 滑動手勢支持
+    setupSwipeGestures();
+}
+
+function setupSwipeGestures() {
+    const canvas = document.getElementById('mazeCanvas');
+    
+    canvas.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) {
+            touchStartX = e.touches[0].clientX;
+            touchStartY = e.touches[0].clientY;
+        }
+    }, { passive: true });
+
+    canvas.addEventListener('touchend', (e) => {
+        if (e.changedTouches.length !== 1) return;
+        
+        const touchEndX = e.changedTouches[0].clientX;
+        const touchEndY = e.changedTouches[0].clientY;
+        
+        const deltaX = touchEndX - touchStartX;
+        const deltaY = touchEndY - touchStartY;
+        const threshold = 50; // 最小滑動距離
+
+        if (!canMove || isGameOver) return;
+        const now = Date.now();
+        const cooldown = stamina < 50 ? 350 : 180;
+        if (now - lastMoveTime < cooldown || stamina < 2) return;
+
+        let dx = 0, dy = 0;
+
+        if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > threshold) {
+            // 水平滑動
+            dx = deltaX > 0 ? 1 : -1;
+        } else if (Math.abs(deltaY) > threshold) {
+            // 垂直滑動
+            dy = deltaY > 0 ? 1 : -1;
+        } else {
+            return;
+        }
+
+        // 黑暗詭計：反轉操控
+        if (controlsReversed && (!isMultiplayer)) { dx = -dx; dy = -dy; }
+
+        const nx = myPos.x + dx, ny = myPos.y + dy;
+        if (!mazeData[ny] || mazeData[ny][nx] !== 0) return;
+
+        myPos = { x: nx, y: ny };
+        moveTo(isMultiplayer ? playerRole : 'player', nx, ny);
+        stamina -= 2;
+        lastMoveTime = now;
+        updateUI();
+
+        // 碰到道具 / 陷阱
+        if (!isMultiplayer) {
+            const puIdx = powerUps.findIndex(p => p.x === nx && p.y === ny);
+            if (puIdx !== -1) { powerUps.splice(puIdx, 1); activateStun(); }
+
+            const dtIdx = darkTraps.findIndex(p => p.x === nx && p.y === ny);
+            if (dtIdx !== -1) { darkTraps.splice(dtIdx, 1); activateReverse(); }
+
+            const ptIdx = portals.findIndex(p => p.x === nx && p.y === ny);
+            if (ptIdx !== -1) { teleportPlayer(); }
+        }
+
+        if (isMultiplayer && conn) conn.send({ type: 'pos', x: nx, y: ny });
+        
+        if (nx === goal.x && ny === goal.y) endGame('🎉 逃脫成功！🏆', '#238636');
+        if (!isMultiplayer && aiPos && nx === aiPos.x && ny === aiPos.y) endGame('👾 你被抓住了...', '#f85149');
+    }, { passive: true });
+}
+
+// ── 結束 ──────────────────────────────────────────────────
+function endGame(text, color) {
+    isGameOver = true; canMove = false;
+    clearInterval(aiTick); clearInterval(staminaTick);
+    clearInterval(stunTimerInterval); clearInterval(reverseTimerInterval);
+    document.getElementById('end-title').innerText = text;
+    document.getElementById('end-title').style.color = color;
+    document.getElementById('game-over-overlay').style.display = 'flex';
+}
+
+// ── 體力 UI ───────────────────────────────────────────────
+function updateUI() {
+    const fill = document.getElementById('stamina-bar-fill');
+    fill.style.width = stamina + '%';
+    document.getElementById('stamina-pct').innerText = Math.floor(stamina) + '%';
+    fill.style.background = stamina < 30 ? '#f85149' : stamina < 50 ? '#f1e05a' : '#238636';
+    document.getElementById('warning-text').style.display = stamina < 2 ? 'block' : 'none';
+}
+
+// ── 工具 ──────────────────────────────────────────────────
+function showPage(id) {
+    document.querySelectorAll('.menu-page').forEach(p => p.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+    setStatus('');
+}
+function setStatus(msg) {
+    document.getElementById('connect-status').innerText = msg;
+}
+function copyRoomId() {
+    navigator.clipboard.writeText(currentRoomCode).then(() => {
+        const box = document.getElementById('room-id-box');
+        const orig = box.innerText;
+        box.innerText = '已複製！';
+        setTimeout(() => box.innerText = orig, 1200);
+    });
+}
+
+// 暴露給 HTML onclick
+window.showPage = showPage;
+window.startSinglePlayer = startSinglePlayer;
+window.hostRoom = hostRoom;
+window.joinRoom = joinRoom;
+window.copyRoomId = copyRoomId;
+</script>
+</body>
+</html>
